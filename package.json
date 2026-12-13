@@ -1,0 +1,21 @@
+{
+  "name": "dice-chess",
+  "version": "1.0.0",
+  "description": "Dice Chess — roll three pieces, move in order, capture the King. Vs computer (C++ engine in WASM) or local 2-player.",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "keywords": [],
+  "type": "module",
+  "dependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

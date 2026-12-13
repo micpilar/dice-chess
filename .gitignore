@@ -1,0 +1,7 @@
+node_modules/
+dist/
+public/wasm/ai.js
+public/wasm/ai.wasm
+tests/run_tests
+tests/selfplay
+.DS_Store

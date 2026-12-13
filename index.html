@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Dice Chess — roll three pieces, move in exact rolled order, capture the King. Play vs a strong C++ engine (WebAssembly) or a friend." />
+    <title>Dice Chess</title>
+    <link rel="icon" type="image/svg+xml" href="pieces/cburnett/wN.svg" />
+  </head>
+  <body>
+    <header class="masthead">
+      <a class="logo" href="./" aria-label="Dice Chess home">
+        <img src="pieces/cburnett/wN.svg" alt="" class="logo-img" />
+        <span class="logo-text">dice<b>chess</b></span>
+      </a>
+      <nav class="mast-links">
+        <span class="mast-link active">Play</span>
+        <span class="mast-link">Dice variant</span>
+        <span class="mast-link">Capture the King</span>
+      </nav>
+      <div class="mast-right">
+        <span id="engineStatus" class="engine-status" title="Engine status"><span class="dot"></span><span id="engineStatusText">loading engine…</span></span>
+        <a class="mast-icon" href="https://github.com/micpilar/dice-chess" target="_blank" rel="noopener" title="Source on GitHub" aria-label="GitHub repository">
+          <svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+        </a>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="board-area">
+        <div class="eval-wrap" title="Evaluation (White perspective)">
+          <div class="eval-bar"><div id="evalFill" class="eval-fill"></div></div>
+          <div id="evalLabel" class="eval-label">0.0</div>
+        </div>
+        <div class="board-col">
+          <div id="playerTop" class="player-bar"></div>
+          <div id="boardWrap" class="board-wrap">
+            <div id="board" class="board" aria-label="Chess board"></div>
+            <div id="pieces" class="pieces"></div>
+            <div id="promoPicker" class="promo-picker" hidden></div>
+          </div>
+          <div id="playerBottom" class="player-bar"></div>
+          <div class="board-controls">
+            <button id="flipBtn" class="icon-btn" title="Flip board" aria-label="Flip board">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4M7 4L3 8M7 4l4 4M17 8v12m0 0 4-4m-4 4-4-4"/></svg>
+            </button>
+            <button id="resignBtn" class="icon-btn" title="Resign" aria-label="Resign">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M4 21V4m0 1h13l-2.5 3.5L17 12H4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button id="soundBtn" class="icon-btn" title="Toggle sound" aria-label="Toggle sound">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4V5Zm4.5 3.5a4.5 4.5 0 0 1 0 7M18 6a8 8 0 0 1 0 12"/></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="panel">
+        <div class="panel-status">
+          <div id="statusTitle" class="status-title">White to move</div>
+          <div id="statusText" class="status-text">Rolling dice…</div>
+        </div>
+
+        <div class="dice-zone">
+          <div class="dice-label-row">
+            <span id="diceTurnLabel" class="dice-label">White rolled</span>
+            <button id="skipBtn" class="skip-btn" hidden>Skip move</button>
+          </div>
+          <div id="diceRow" class="dice-row"></div>
+          <div id="diceHint" class="dice-hint">Move in the exact order rolled. The same piece may move more than once.</div>
+        </div>
+
+        <div id="moveList" class="move-list" aria-label="Moves"></div>
+
+        <div class="controls">
+          <div class="segmented" role="tablist" aria-label="Game mode">
+            <button id="modeAiBtn" class="seg-btn active">Vs Computer</button>
+            <button id="modeLocalBtn" class="seg-btn">2 Players</button>
+          </div>
+          <div class="select-row" id="aiOptions">
+            <label class="field">
+              <span>Play as</span>
+              <select id="colorSel">
+                <option value="w" selected>White</option>
+                <option value="b">Black</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Engine</span>
+              <select id="strengthSel">
+                <option value="casual">Casual</option>
+                <option value="strong" selected>Strong</option>
+                <option value="maximum">Maximum</option>
+              </select>
+            </label>
+          </div>
+          <button id="newGameBtn" class="new-game-btn">New game</button>
+        </div>
+
+        <details class="rules">
+          <summary>How to play</summary>
+          <ul>
+            <li>At the start of your turn, three dice roll random pieces (Pawn, Knight, Bishop, Rook, Queen, King — duplicates allowed).</li>
+            <li>Make three moves <b>in the exact order rolled</b>. The same piece may move twice; different pieces of the same type may move.</li>
+            <li>If a rolled piece has no legal move, that sub-move is skipped.</li>
+            <li>Check doesn't matter — the game is won by <b>capturing the King</b>. Leaving your King en prise is legal (and risky).</li>
+            <li>Castling counts as a King move and may be played regardless of check. En passant works as usual on any Pawn sub-move while available. Promotions are your choice.</li>
+          </ul>
+        </details>
+      </aside>
+    </main>
+
+    <div id="gameOverModal" class="modal-backdrop" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="gameOverTitle">
+        <img id="gameOverKing" src="pieces/cburnett/wK.svg" alt="" class="modal-king" />
+        <h2 id="gameOverTitle">White wins</h2>
+        <p id="gameOverText">The King was captured.</p>
+        <div class="modal-actions">
+          <button id="playAgainBtn" class="new-game-btn">New game</button>
+          <button id="closeModalBtn" class="ghost-btn">View board</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
