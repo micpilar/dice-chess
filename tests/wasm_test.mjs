@@ -50,5 +50,18 @@ ok(applied.startsWith('rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R'), 'wasm ap
 ok(ev === '0' || /^-?\d+$/.test(ev), 'wasm evaluate returns number');
 ok(Number.isFinite(anStart) && Math.abs(anStart) < 1200, 'wasm analyse start near equality');
 ok(anKnight < anBare - 500 && anKnight < -800, 'wasm analyse penalises hanging King');
+// Regression: analyse on a busy middlegame position hits its internal deadline
+// and throws TimeoutExc in C++. Without WASM exception support that aborted
+// the whole module instance (later legal_moves calls then failed and the UI
+// skipped every move). Repeated calls must all return finite scores.
+const BUSY = 'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq -';
+let busyOk = true;
+for (let i = 0; i < 5; i++) {
+  const v = Number(call('_dice_analyse', BUSY, 'qpn'));
+  if (!Number.isFinite(v)) busyOk = false;
+  const legalAfter = call('_dice_legal_moves', BUSY, 'n');
+  if (!legalAfter.includes('g1f3') && !legalAfter.includes('b1c3')) busyOk = false;
+}
+ok(busyOk, 'wasm analyse on busy position never aborts the instance (deadline path)');
 console.log(fail ? `FAILURES ${fail}` : 'ALL PASS');
 process.exit(fail ? 1 : 0);

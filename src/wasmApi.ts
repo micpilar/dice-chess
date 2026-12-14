@@ -16,7 +16,10 @@ export class Engine {
     };
     const cArgs = args.map((a) => (typeof a === 'string' ? alloc(a) : a));
     const retPtr = this.mod[fn](...cArgs);
-    const out: string = this.mod.UTF8ToString(retPtr);
+    // Passing maxBytesToRead bypasses Emscripten's pointer-keyed string cache:
+    // we free every returned string, and a cached entry would serve stale
+    // contents if malloc later reuses the same address for a new string.
+    const out: string = this.mod.UTF8ToString(retPtr, 1 << 20);
     this.mod._dice_free_string(retPtr);
     ptrs.forEach((p) => this.mod._free(p));
     return out;
@@ -49,6 +52,11 @@ export class Engine {
 }
 
 let enginePromise: Promise<Engine> | null = null;
+
+/** Drop the cached instance (e.g. after a WASM abort) so the next createEngine() builds a fresh one. */
+export function resetEngineCache(): void {
+  enginePromise = null;
+}
 
 export function createEngine(): Promise<Engine> {
   if (!enginePromise) {

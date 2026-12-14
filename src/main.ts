@@ -1,5 +1,5 @@
 import './style.css';
-import { createEngine, type Engine } from './wasmApi';
+import { createEngine, resetEngineCache, type Engine } from './wasmApi';
 
 type Color = 'w' | 'b';
 type PieceType = 'p' | 'n' | 'b' | 'r' | 'q' | 'k';
@@ -398,7 +398,10 @@ function updateEvalBar() {
     const pawns = Math.max(-9.9, Math.min(9.9, displayedEval / 100));
     evalLabel.textContent = `${pawns > 0 ? '+' : ''}${pawns.toFixed(1)}${Math.abs(displayedEval) > 990 ? '+' : ''}`;
     evalLabel.title = `Analysis ${target} cp (White perspective)`;
-  } catch { /* keep previous */ }
+  } catch {
+    // Keep previous bar, but replace the engine so later moves are unaffected.
+    void reloadEngine().catch(() => {});
+  }
 }
 
 // ---------- notation ----------
@@ -461,6 +464,13 @@ async function ensureEngine(): Promise<Engine> {
   enginePromise ??= createEngine();
   engine = await enginePromise;
   return engine;
+}
+/** Replace a dead/aborted WASM instance with a fresh one. */
+async function reloadEngine(): Promise<Engine> {
+  engine = null;
+  enginePromise = null;
+  resetEngineCache();
+  return ensureEngine();
 }
 function legalMoves(roll: PieceType): string[] {
   if (!engine) return [];
@@ -604,7 +614,16 @@ async function nextSubmove() {
     if (token !== flowToken) return;
     moves = legalMoves(roll);
   } catch {
-    moves = [];
+    // A dead/aborted WASM instance must never masquerade as "no legal moves"
+    // (that would skip every sub-move forever). Reload the engine, retry once.
+    try {
+      await reloadEngine();
+      if (token !== flowToken) return;
+      moves = legalMoves(roll);
+    } catch (err) {
+      console.error('engine failed even after reload:', err);
+      moves = [];
+    }
   }
   currentMoves = moves;
   applyHighlights();
