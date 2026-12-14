@@ -14,9 +14,9 @@
         <span class="logo-text">dice<b>chess</b></span>
       </a>
       <nav class="mast-links">
-        <span class="mast-link active">Play</span>
-        <span class="mast-link">Dice variant</span>
-        <span class="mast-link">Capture the King</span>
+        <button type="button" id="playNavBtn" class="mast-link active">Play</button>
+        <button type="button" id="diceVariantBtn" class="mast-link">Dice variant</button>
+        <button type="button" id="captureKingBtn" class="mast-link">Capture the King</button>
       </nav>
       <div class="mast-right">
         <span id="engineStatus" class="engine-status" title="Engine status"><span class="dot"></span><span id="engineStatusText">loading engine…</span></span>
@@ -108,6 +108,35 @@
         </details>
       </aside>
     </main>
+
+    <div id="rulesModal" class="modal-backdrop" hidden>
+      <div class="modal-card rules-card" role="dialog" aria-modal="true" aria-labelledby="rulesTitle">
+        <h2 id="rulesTitle">How Dice Chess works</h2>
+        <div id="rulesScroll" class="rules-scroll">
+          <section id="rulesDice" class="rules-section">
+            <h3>Dice variant</h3>
+            <p>At the start of your turn, three dice roll random pieces — Pawn, Knight, Bishop, Rook, Queen or King, with duplicates allowed (for example Knight–Queen–Knight).</p>
+            <ul>
+              <li>Make three moves <b>in the exact order rolled</b>: Knight move, then Queen move, then Knight move.</li>
+              <li>The same piece may move more than once in a turn, and different pieces of the same type may move.</li>
+              <li>If a rolled piece has no legal move, that sub-move is skipped and play continues with the next die.</li>
+            </ul>
+          </section>
+          <section id="rulesKing" class="rules-section">
+            <h3>Capture the King</h3>
+            <p>Check doesn't end the game here — the goal is to <b>capture the enemy King</b>. Leaving your own King attacked is legal, but if the opponent rolls a piece that can take it, the game is over.</p>
+            <ul>
+              <li>Castling counts as a King move and may be played <b>regardless of check</b> — out of, through, or into attack.</li>
+              <li>En passant works as usual: any Pawn sub-move in the turn after an enemy double push may capture en passant.</li>
+              <li>Promotion is your choice (Queen, Knight, Rook or Bishop), and the promoted piece is live for the rest of the turn.</li>
+            </ul>
+          </section>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="closeRulesBtn" class="new-game-btn">Got it</button>
+        </div>
+      </div>
+    </div>
 
     <div id="gameOverModal" class="modal-backdrop" hidden>
       <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="gameOverTitle">

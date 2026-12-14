@@ -62,10 +62,13 @@ button, select { font-family: inherit; }
   display: flex;
   align-items: center;
   padding: 0 14px;
+  font-family: inherit;
   font-size: 15px;
   color: var(--text);
-  cursor: default;
+  background: transparent;
+  border: 0;
   border-bottom: 3px solid transparent;
+  cursor: pointer;
 }
 .mast-link.active { color: #fff; border-bottom-color: var(--green); background: rgba(255,255,255,.03); }
 .mast-link:hover { color: #fff; background: rgba(255,255,255,.04); }
@@ -469,6 +472,37 @@ button, select { font-family: inherit; }
 .modal-card p { margin: 0 0 18px; color: var(--text); font-size: 15px; }
 .modal-actions { display: flex; gap: 10px; justify-content: center; }
 .modal-actions .new-game-btn { flex: 1; }
+
+/* rules modal (opened from the masthead buttons) */
+.rules-card {
+  width: min(92vw, 560px);
+  text-align: left;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 20px;
+}
+.rules-card h2 { text-align: center; flex: none; }
+.rules-scroll {
+  overflow-y: auto;
+  min-height: 0;
+  padding: 2px 6px 6px 0;
+  scrollbar-width: thin;
+  scrollbar-color: #4a463f transparent;
+}
+.rules-section {
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  transition: background .3s ease;
+}
+.rules-section.flash { background: rgba(149, 198, 92, .16); }
+.rules-section h3 { color: #fff; margin: 2px 0 8px; font-size: 18px; }
+.rules-section p { margin: 0 0 8px; line-height: 1.55; font-size: 14.5px; }
+.rules-section ul { margin: 0 0 4px 18px; padding: 0; line-height: 1.55; font-size: 14.5px; }
+.rules-section li { margin-bottom: 5px; }
+.rules-section b { color: #e8e6e1; }
+.rules-card .modal-actions { flex: none; padding-top: 10px; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 1080px) {

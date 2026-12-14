@@ -42,6 +42,10 @@ export class Engine {
   evaluate(state: string): number {
     return parseInt(this.call('_dice_evaluate', state), 10) || 0;
   }
+
+  analyse(state: string, remainingRolls: string): number {
+    return parseInt(this.call('_dice_analyse', state, remainingRolls), 10) || 0;
+  }
 }
 
 let enginePromise: Promise<Engine> | null = null;

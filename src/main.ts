@@ -377,16 +377,27 @@ function renderMoveList() {
 }
 
 // ---------- eval bar ----------
+// Uses the expectimax analysis (dice_analyse) rather than the raw static
+// eval: it averages over sampled opponent/next turns, so it doesn't flip by
+// thousands of centipawns whenever a piece-type gain/loss changes a King
+// attack. The displayed value is additionally smoothed (EMA) across
+// sub-moves, with a faster response to genuinely large swings (captures,
+// King attacks) than to jitter.
+let displayedEval = 0;
 function updateEvalBar() {
   if (!engine) return;
   try {
-    const score = engine.evaluate(state);
-    const clamped = Math.max(-1600, Math.min(1600, score));
+    const remaining = gameOver ? '' : rolls.slice(subIdx + 1).join('');
+    const target = engine.analyse(state, remaining);
+    const diff = Math.abs(target - displayedEval);
+    const alpha = diff > 2500 ? 0.7 : 0.35;
+    displayedEval += (target - displayedEval) * alpha;
+    const clamped = Math.max(-1600, Math.min(1600, displayedEval));
     const pct = 50 + 50 * (2 / (1 + Math.exp(-clamped / 450)) - 1);
     evalFill.style.height = `${Math.max(1.5, Math.min(98.5, pct)).toFixed(1)}%`;
-    const pawns = Math.max(-9.9, Math.min(9.9, score / 100));
-    evalLabel.textContent = `${pawns > 0 ? '+' : ''}${pawns.toFixed(1)}${Math.abs(score) > 990 ? '+' : ''}`;
-    evalLabel.title = `Evaluation ${score} cp (White perspective)`;
+    const pawns = Math.max(-9.9, Math.min(9.9, displayedEval / 100));
+    evalLabel.textContent = `${pawns > 0 ? '+' : ''}${pawns.toFixed(1)}${Math.abs(displayedEval) > 990 ? '+' : ''}`;
+    evalLabel.title = `Analysis ${target} cp (White perspective)`;
   } catch { /* keep previous */ }
 }
 
@@ -836,6 +847,41 @@ $('soundBtn').addEventListener('click', (e) => {
   if (soundOn) sndMove();
 });
 
+// ---------- masthead buttons ----------
+const rulesModal = $('rulesModal');
+function openRules(sectionId?: string) {
+  rulesModal.hidden = false;
+  const scrollEl = $('rulesScroll');
+  if (sectionId) {
+    const target = document.getElementById(sectionId);
+    if (target) {
+      // both offsetTops share the same offsetParent, so their difference is
+      // the section's position inside the scroll container
+      scrollEl.scrollTop = Math.max(0, target.offsetTop - scrollEl.offsetTop - 10);
+      document.querySelectorAll('.rules-section.flash').forEach((el) => el.classList.remove('flash'));
+      target.classList.add('flash');
+      window.setTimeout(() => target.classList.remove('flash'), 1600);
+    }
+  } else {
+    scrollEl.scrollTop = 0;
+  }
+}
+function closeRules() {
+  rulesModal.hidden = true;
+}
+$('diceVariantBtn').addEventListener('click', () => openRules('rulesDice'));
+$('captureKingBtn').addEventListener('click', () => openRules('rulesKing'));
+$('playNavBtn').addEventListener('click', () => {
+  document.querySelector('.board-area')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+$('closeRulesBtn').addEventListener('click', closeRules);
+rulesModal.addEventListener('click', (e) => {
+  if (e.target === rulesModal) closeRules();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !rulesModal.hidden) closeRules();
+});
+
 const modeAiBtn = $('modeAiBtn') as HTMLButtonElement;
 const modeLocalBtn = $('modeLocalBtn') as HTMLButtonElement;
 const aiOptions = $('aiOptions');
@@ -887,6 +933,7 @@ function newGame() {
   renderPlayerBars();
   evalFill.style.height = '50%';
   evalLabel.textContent = '0.0';
+  displayedEval = 0;
   statusTitle.textContent = 'White to move';
   setStatus('Rolling dice…');
   void startTurn();

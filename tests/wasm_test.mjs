@@ -36,6 +36,10 @@ const applied = call('_dice_apply_move', START, 'g1f3');
 console.log('apply g1f3:', applied);
 const ev = call('_dice_evaluate', START);
 console.log('evaluate start:', ev);
+const anStart = Number(call('_dice_analyse', START, 'nqn'));
+const anKnight = Number(call('_dice_analyse', '4k3/8/8/8/8/8/2n5/4K3 w - -', 'ppp'));
+const anBare = Number(call('_dice_analyse', '4k3/8/8/8/8/8/8/4K3 w - -', 'ppp'));
+console.log('analyse start:', anStart, 'knight-on-c2:', anKnight, 'bare:', anBare);
 
 let fail = 0;
 const ok = (c, n) => { console.log((c ? 'PASS ' : 'FAIL ') + n); if (!c) fail++; };
@@ -44,5 +48,7 @@ ok(search.startsWith('g1f3') || search.startsWith('b1c3'), 'wasm search returns 
 ok(kingCap.startsWith('d7e8'), 'wasm search captures king');
 ok(applied.startsWith('rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R'), 'wasm apply updates board');
 ok(ev === '0' || /^-?\d+$/.test(ev), 'wasm evaluate returns number');
+ok(Number.isFinite(anStart) && Math.abs(anStart) < 1200, 'wasm analyse start near equality');
+ok(anKnight < anBare - 500 && anKnight < -800, 'wasm analyse penalises hanging King');
 console.log(fail ? `FAILURES ${fail}` : 'ALL PASS');
 process.exit(fail ? 1 : 0);

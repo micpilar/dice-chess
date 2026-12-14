@@ -5,6 +5,7 @@ char* dice_legal_moves(const char* state, const char* rollPiece);
 char* dice_apply_move(const char* state, const char* move);
 char* dice_search(const char* state, const char* rolls, int timeMs, int level);
 char* dice_evaluate(const char* state);
+char* dice_analyse(const char* state, const char* rolls);
 void dice_free_string(char* p);
 }
 static string callLegal(const string& st, const string& roll) {
@@ -14,6 +15,10 @@ static string callLegal(const string& st, const string& roll) {
 static string callApply(const string& st, const string& mv) {
     char* r = dice_apply_move(st.c_str(), mv.c_str());
     string s(r ? r : ""); dice_free_string(r); return s;
+}
+static int callAnalyse(const string& st, const string& rolls) {
+    char* r = dice_analyse(st.c_str(), rolls.c_str());
+    string s(r ? r : "0"); dice_free_string(r); return stoi(s);
 }
 static string callSearch(const string& st, const string& rolls, int ms, int lvl) {
     char* r = dice_search(st.c_str(), rolls.c_str(), ms, lvl);
@@ -102,6 +107,15 @@ int main() {
     string ca = callApply("4r3/8/8/8/8/8/8/4K2R w K -", "e1g1");
     check(ca.find("5RK1") != string::npos || (ca.find("R") != string::npos && ca.find("5RK") != string::npos),
           "castling apply places rook f1 king g1 (" + ca + ")");
+
+    // 11: analysis is sane and recognises a King attacked by a Knight
+    int aStart = callAnalyse(START, "nqn");
+    int aKnight = callAnalyse("4k3/8/8/8/8/8/2n5/4K3 w - -", "ppp");
+    int aBare = callAnalyse("4k3/8/8/8/8/8/8/4K3 w - -", "ppp");
+    cout << "analyse start=" << aStart << " knight-on-c2=" << aKnight << " bare=" << aBare << "\n";
+    check(abs(aStart) < 1200, "analyse start position near equality");
+    check(aKnight < aBare - 500, "analyse penalises Knight attacking the King vs bare position");
+    check(aKnight < -800, "analyse rates hanging King clearly worse for White");
 
     cout << (failures ? "FAILURES: " : "ALL PASS ") << failures << "\n";
     return failures ? 1 : 0;

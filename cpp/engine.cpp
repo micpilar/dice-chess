@@ -310,6 +310,7 @@ static int evaluateWhite(const Pos& pos) {
     int dangerMaskW = 0, dangerMaskB = 0; // types that can capture that king next turn
     int moveCount[2][7] = {};
     int totalMoves[2] = {0, 0};
+    int defCover[2] = {0, 0}; // own non-King moves landing next to the own King
 
     for (int ci = 0; ci < 2; ci++) {
         bool cw = ci == 0;
@@ -325,6 +326,14 @@ static int evaluateWhite(const Pos& pos) {
                 for (auto& m : mv) if (m.to == bk) dangerMaskB |= (1 << (t - 1));
             } else {
                 for (auto& m : mv) if (m.to == wk) dangerMaskW |= (1 << (t - 1));
+            }
+            if (t != KING) {
+                int ownKing = cw ? wk : bk;
+                int kf = ownKing % 8, kr = ownKing / 8;
+                for (auto& m : mv) {
+                    int df = abs((int)(m.to % 8) - kf), dr = abs((int)(m.to / 8) - kr);
+                    if (max(df, dr) == 1) defCover[ci]++;
+                }
             }
         }
     }
@@ -343,14 +352,28 @@ static int evaluateWhite(const Pos& pos) {
         if (moveCount[0][t] > 0) score += 14;
         if (moveCount[1][t] > 0) score -= 14;
     }
-    // king-danger: probability the opponent rolls a capturing type at least once in 3 dice
+    // King-danger: probability the opponent rolls a capturing type at least
+    // once in 3 dice, scaled down smoothly by the King's flight squares and
+    // own defensive coverage around it. (A flat coefficient made the eval —
+    // and the analysis bar — jump by thousands the moment any piece type
+    // gained an attack on a King, regardless of how well defended it was.)
     auto dangerProb = [](int mask) {
         int cnt = __builtin_popcount((unsigned)mask);
         double miss = (6 - cnt) / 6.0;
         return 1.0 - miss * miss * miss;
     };
-    score -= (int)(dangerProb(dangerMaskW) * 9000);
-    score += (int)(dangerProb(dangerMaskB) * 9000);
+    auto escapeFactor = [](int kingMoves) {
+        if (kingMoves >= 4) return 0.55;
+        if (kingMoves == 3) return 0.65;
+        if (kingMoves == 2) return 0.78;
+        if (kingMoves == 1) return 0.88;
+        return 1.0;
+    };
+    auto defFactor = [](int cover) {
+        return 1.0 / (1.0 + 0.15 * min(cover, 10));
+    };
+    score -= (int)(dangerProb(dangerMaskW) * 5200 * escapeFactor(moveCount[0][KING]) * defFactor(defCover[0]));
+    score += (int)(dangerProb(dangerMaskB) * 5200 * escapeFactor(moveCount[1][KING]) * defFactor(defCover[1]));
     // passed pawns
     for (int s = 0; s < 64; s++) {
         int p = pos.sq[s];
@@ -530,7 +553,7 @@ static int doSearch(const Pos& pos, const vector<int>& rolls, int timeMs, int le
 
     // --- expectimax reranking over sampled opponent + next own rolls ---
     // Pre-generate common samples so candidates are compared on identical dice.
-    int S = (level >= 2 ? 30 : 9);
+    int S = (level >= 2 ? 96 : 9);
     int K = (level >= 2 ? 6 : 5);
     struct Sample { int opp[3]; int mine[3]; };
     vector<Sample> samples;
@@ -550,9 +573,14 @@ static int doSearch(const Pos& pos, const vector<int>& rolls, int timeMs, int le
     });
     if ((int)cands.size() > K) cands.resize(K);
 
-    int bestSampledScore = maximizing ? -INF : INF;
-    Move bestSampledMove = bestMove;
-    int completed = 0;
+    struct CandState {
+        Cand cand;
+        Pos endPos;
+        bool kingCaptured = false;
+        long long total = 0;
+        int done = 0;
+    };
+    vector<CandState> states;
     try {
         for (auto& c : cands) {
             Pos afterRoot = applyMove(pos, c.move);
@@ -564,54 +592,140 @@ static int doSearch(const Pos& pos, const vector<int>& rolls, int timeMs, int le
             } else {
                 completion = bestCompletionRec(afterRoot, restRolls, 0, aiWhite, 1);
             }
-            long long total = 0;
-            if (completion.kingCaptured) {
-                total = (long long)completion.score * S;
-            } else {
-                for (auto& s : samples) {
-                    Pos p2 = completion.endPos;
-                    p2.whiteSide = !aiWhite;
-                    vector<int> oppRolls(s.opp, s.opp + 3);
-                    TurnRes oppRes = searchTurnRec(p2, oppRolls, 0, -INF, INF, aiWhite, 10);
-                    int sampleScore;
-                    if (oppRes.kingCaptured || abs(oppRes.score) >= MATE - 1000) {
-                        sampleScore = oppRes.score;
-                    } else {
-                        Pos p3 = oppRes.endPos;
-                        p3.whiteSide = aiWhite;
-                        vector<int> myRolls(s.mine, s.mine + 3);
-                        TurnRes myRes = searchTurnRec(p3, myRolls, 0, -INF, INF, aiWhite, 20);
-                        sampleScore = myRes.score;
-                    }
-                    // Clamp each sample: raw mate scores (±100000) averaged over few
-                    // samples are extremely high-variance and otherwise swamp the
-                    // exact-turn score. Clamped, a losing sample is still a strong
-                    // signal (8000/S per sample) without dominating by luck alone.
-                    total += max(-8000, min(8000, sampleScore));
+            states.push_back({c, completion.endPos, completion.kingCaptured, 0, 0});
+        }
+    } catch (TimeoutExc&) {
+        // keep whichever candidates completed their turn completion
+    }
+
+    // Round-robin over the common sample pool: every candidate sees the same
+    // dice in the same order. Level 1 uses a small fixed pool; Level 2 keeps
+    // widening the sample until the search deadline (the pool is a cap), so
+    // its larger time budget actually converts into lower-variance lookahead
+    // instead of finishing early. Per-sample scores are clamped: raw mate
+    // scores (±100000) averaged over few samples are extremely high-variance
+    // and would swamp the exact-turn score; clamped, a losing sample is
+    // still a strong signal without dominating by luck alone.
+    try {
+        for (auto& s : samples) {
+            for (auto& st : states) {
+                if (st.kingCaptured) continue;
+                Pos p2 = st.endPos;
+                p2.whiteSide = !aiWhite;
+                vector<int> oppRolls(s.opp, s.opp + 3);
+                TurnRes oppRes = searchTurnRec(p2, oppRolls, 0, -INF, INF, aiWhite, 10);
+                int sampleScore;
+                if (oppRes.kingCaptured || abs(oppRes.score) >= MATE - 1000) {
+                    sampleScore = oppRes.score;
+                } else {
+                    Pos p3 = oppRes.endPos;
+                    p3.whiteSide = aiWhite;
+                    vector<int> myRolls(s.mine, s.mine + 3);
+                    TurnRes myRes = searchTurnRec(p3, myRolls, 0, -INF, INF, aiWhite, 20);
+                    sampleScore = myRes.score;
                 }
-            }
-            int avg = (int)(total / S);
-            completed++;
-            // Blend: stage-1 exact-turn score stays primary; the sampled
-            // opponent/next-turn lookahead adjusts it. A candidate that wins
-            // the King within our own turn always keeps its mate score.
-            int stageClamped = max(-12000, min(12000, c.score));
-            int blended = completion.kingCaptured
-                ? avg
-                : (int)llround(0.55 * stageClamped + 0.45 * avg);
-            if ((maximizing && blended > bestSampledScore) || (!maximizing && blended < bestSampledScore)) {
-                bestSampledScore = blended;
-                bestSampledMove = c.move;
+                st.total += max(-8000, min(8000, sampleScore));
+                st.done++;
             }
         }
     } catch (TimeoutExc&) {
-        // use sampled result only if at least two candidates completed
+        // deadline hit: fall through to selection over completed rounds
     }
-    if (completed >= 2) {
+
+    int bestSampledScore = maximizing ? -INF : INF;
+    Move bestSampledMove = bestMove;
+    int eligible = 0;
+    int maxDone = 0;
+    for (auto& st : states) maxDone = max(maxDone, st.done);
+    for (auto& st : states) {
+        int blended;
+        if (st.kingCaptured) {
+            // guaranteed King capture within our own turn: mate score stands
+            blended = st.cand.score;
+        } else {
+            if (st.done < 4 || st.done < maxDone - 1) continue;
+            int avg = (int)(st.total / st.done);
+            // Blend: stage-1 exact-turn score stays primary; the sampled
+            // opponent/next-turn lookahead adjusts it.
+            int stageClamped = max(-12000, min(12000, st.cand.score));
+            blended = (int)llround(0.55 * stageClamped + 0.45 * avg);
+        }
+        eligible++;
+        if ((maximizing && blended > bestSampledScore) || (!maximizing && blended < bestSampledScore)) {
+            bestSampledScore = blended;
+            bestSampledMove = st.cand.move;
+        }
+    }
+    if (eligible >= 2) {
         bestMoveOut = bestSampledMove;
         scoreOut = bestSampledScore;
     }
     return 1;
+}
+
+// Analysis score (White perspective) for the UI eval bar. Unlike the raw
+// static eval this looks ahead through the dice: the turn owner's remaining
+// rolls are played optimally, then the opponent's and the owner's next turns
+// are averaged over sampled dice (with mate scores clamped per sample, as in
+// search reranking). The result is far more stable move-to-move than the
+// static eval, whose King-danger term flips discretely. `rolls` is the turn
+// owner's remaining rolled sequence (may be empty just after their last
+// sub-move, meaning the opponent is to move next).
+static int analyseScoreWhite(const Pos& posIn, const vector<int>& remainingRolls) {
+    if (!hasKing(posIn, true)) return -25000;
+    if (!hasKing(posIn, false)) return 25000;
+    bool ownerWhite = posIn.whiteSide;
+    g_deadline = chrono::steady_clock::now() + chrono::milliseconds(110);
+    g_nodes = 0;
+
+    Pos completionPos = posIn;
+    try {
+        TurnRes comp = remainingRolls.empty()
+            ? TurnRes{evaluate(posIn, ownerWhite), posIn, false}
+            : bestCompletionRec(posIn, remainingRolls, 0, ownerWhite, 0);
+        if (comp.kingCaptured) {
+            int sWhite = ownerWhite ? comp.score : -comp.score;
+            return max(-25000, min(25000, sWhite));
+        }
+        completionPos = comp.endPos;
+    } catch (TimeoutExc&) {
+        completionPos = posIn;
+    }
+
+    int staticClamped = max(-8000, min(8000, evaluate(completionPos, ownerWhite)));
+
+    const int S = 28;
+    mt19937_64 rng(hashPos(completionPos) ^ 0xA11CE55ULL ^ (uint64_t)(remainingRolls.size() << 54));
+    long long total = 0;
+    int done = 0;
+    try {
+        for (int i = 0; i < S; i++) {
+            int oppR[3], myR[3];
+            for (int j = 0; j < 3; j++) oppR[j] = 1 + (int)(rng() % 6);
+            for (int j = 0; j < 3; j++) myR[j] = 1 + (int)(rng() % 6);
+            Pos p2 = completionPos;
+            p2.whiteSide = !ownerWhite;
+            vector<int> oppRolls(oppR, oppR + 3);
+            TurnRes oppRes = searchTurnRec(p2, oppRolls, 0, -INF, INF, ownerWhite, 10);
+            int sampleScore;
+            if (oppRes.kingCaptured || abs(oppRes.score) >= MATE - 1000) {
+                sampleScore = oppRes.score;
+            } else {
+                Pos p3 = oppRes.endPos;
+                p3.whiteSide = ownerWhite;
+                vector<int> myRolls(myR, myR + 3);
+                TurnRes myRes = searchTurnRec(p3, myRolls, 0, -INF, INF, ownerWhite, 20);
+                sampleScore = myRes.score;
+            }
+            total += max(-8000, min(8000, sampleScore));
+            done++;
+        }
+    } catch (TimeoutExc&) {
+        // fall back to whatever samples completed (or the static score)
+    }
+    int avg = done ? (int)(total / done) : staticClamped;
+    int blendedOwner = (int)llround(0.45 * staticClamped + 0.55 * avg);
+    return ownerWhite ? blendedOwner : -blendedOwner;
 }
 
 // ---------- C API ----------
@@ -681,6 +795,16 @@ char* dice_search(const char* state, const char* rolls, int timeMs, int level) {
     int found = doSearch(pos, rollTypes, timeMs, level, aiWhite, best, score);
     if (!found) return dupStr("skip " + to_string(score));
     return dupStr(moveStr(best) + " " + to_string(score));
+}
+
+char* dice_analyse(const char* state, const char* rolls) {
+    Pos pos = parseState(state);
+    vector<int> rollTypes;
+    for (const char* p = rolls; *p; p++) {
+        int t = charType(*p);
+        if (t) rollTypes.push_back(t);
+    }
+    return dupStr(to_string(analyseScoreWhite(pos, rollTypes)));
 }
 
 char* dice_evaluate(const char* state) {
